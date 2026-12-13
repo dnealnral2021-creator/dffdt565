@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#05070d">
+  <title>ג'רוויס</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true"><i class="ring r1"></i><i class="ring r2"></i><i class="ring r3"></i><i class="core"></i></div>
+
+  <header class="top">
+    <div class="reactor" id="reactor" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="who"><strong>ג'רוויס</strong><span id="status">מוכן</span></div>
+    <button class="icon" id="new-chat" type="button" aria-label="שיחה חדשה" title="שיחה חדשה"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+
+  <main>
+    <!-- שיחה -->
+    <section class="view" id="view-chat">
+      <div class="log" id="log" aria-live="polite"></div>
+      <form class="composer" id="composer">
+        <button class="round" type="button" id="mic" aria-label="דיבור"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+        <textarea id="input" rows="1" dir="auto" placeholder="מה נעשה?" enterkeyhint="send" maxlength="8000"></textarea>
+        <button class="round primary" type="submit" id="send" aria-label="שליחה"><svg viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7z"/></svg></button>
+        <button class="round stop" type="button" id="stop" aria-label="עצירה" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+      </form>
+    </section>
+
+    <!-- זיכרון -->
+    <section class="view" id="view-memory" hidden>
+      <div class="card">
+        <h2>מה אני זוכר עליך</h2>
+        <p class="note">אפשר גם להגיד לי "תזכור ש…" או "תשכח את…". הכול נשמר רק בטלפון.</p>
+        <form class="row" id="memory-form"><input id="memory-input" dir="auto" maxlength="300" placeholder="למשל: אני אוהב קפה בלי סוכר"><button class="btn primary" type="submit">להוסיף</button></form>
+        <ul class="memory" id="memory-list"></ul>
+        <p class="empty" id="memory-empty">עוד לא שמרתי כלום.</p>
+      </div>
+    </section>
+
+    <!-- הגדרות -->
+    <section class="view" id="view-settings" hidden>
+      <div class="card">
+        <h2>המוח</h2>
+        <div class="providers" id="providers" role="radiogroup" aria-label="ספק"></div>
+        <div id="key-box">
+          <label class="field"><span id="key-label">מפתח API</span>
+            <input id="key-input" type="password" dir="ltr" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="row"><button class="btn primary" type="button" id="key-save">שמירה ובדיקה</button><button class="btn ghost" type="button" id="key-delete">מחיקה</button><button class="btn ghost" type="button" id="key-get">איפה מקבלים מפתח</button></div>
+          <p class="note" id="key-msg" hidden></p>
+        </div>
+        <label class="field">מודל
+          <select id="model-select"><option value="">צריך קודם מפתח</option></select>
+        </label>
+        <label class="field" id="effort-field" hidden>כמה לחשוב (Claude)
+          <select id="effort"><option value="low">מהר</option><option value="medium">בינוני</option><option value="high">יסודי</option><option value="max">מקסימום</option></select>
+        </label>
+        <p class="note">המפתחות נשמרים מוצפנים במכשיר (Android Keystore), ונשלחים רק לספק עצמו. הממשק לא רואה אותם.</p>
+      </div>
+      <div class="card">
+        <h2>קול</h2>
+        <label class="switch"><input type="checkbox" id="speak"> <span>להקריא את התשובות בקול</span></label>
+        <label class="switch"><input type="checkbox" id="auto-send"> <span>לשלוח לבד כשאני מסיים לדבר</span></label>
+        <label class="field">איך לקרוא לך <input id="user-name" dir="auto" maxlength="40" placeholder="השם שלך"></label>
+      </div>
+      <div class="card">
+        <h2>ג'רוויס במחשב</h2>
+        <p class="note">אם ג'רוויס מותקן במחשב: בהגדרות שלו › "ג'רוויס בטלפון" מפעילים, ומעתיקים לכאן את הכתובת (למשל https://192.168.1.20:8787). הטלפון והמחשב צריכים להיות על אותה רשת.</p>
+        <label class="field">כתובת <input id="pc-url" dir="ltr" inputmode="url" placeholder="https://192.168.1.20:8787"></label>
+        <div class="row"><button class="btn primary" type="button" id="pc-open">התחברות</button></div>
+        <p class="note" id="pc-msg" hidden></p>
+      </div>
+      <p class="version" id="version"></p>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="עמודים">
+    <button type="button" data-view="chat" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span>שיחה</span></button>
+    <button type="button" data-view="memory"><svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6c0 2.4 1.3 3.7 2.5 5 .8.9 1.5 1.8 1.5 3h4c0-1.2.7-2.1 1.5-3 1.2-1.3 2.5-2.6 2.5-5a6 6 0 0 0-6-6zM10 20h4"/></svg><span>זיכרון</span></button>
+    <button type="button" data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>הגדרות</span></button>
+  </nav>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

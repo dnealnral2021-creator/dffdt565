@@ -1,0 +1,52 @@
+# ג'רוויס לאנדרואיד: בדיקות (הספקים והממשק) ובניית APK חתום. הקובץ מופיע בריצה תחת Artifacts בשם Jarvis-Android.
+# חתימה קבועה (כדי שעדכונים יותקנו מעל הגרסה הקודמת): סודות ANDROID_KEYSTORE_B64 ו־ANDROID_KEYSTORE_PASS במאגר.
+# בלי הסודות נוצר מפתח חדש בכל ריצה, ואז עדכון דורש להסיר את האפליקציה ולהתקין מחדש.
+name: Jarvis Android
+
+on:
+  push:
+    paths: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Provider tests
+        run: node --test android/tests/providers.test.mjs
+      - name: Interface tests (the real app in Chromium, with a bridge like NativeBridge.java)
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+          node --test android/tests/ui.test.mjs
+      - name: Android SDK (platform 36, build-tools 36.0.0)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Build the APK
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          JARVIS_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/jarvis.jks"; export JARVIS_KEYSTORE="$RUNNER_TEMP/jarvis.jks"; else unset JARVIS_KEYSTORE_PASS; fi
+          VERSION_NAME=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml) \
+          VERSION_CODE=$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' android/AndroidManifest.xml) \
+          android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Android
+          path: |
+            android/build/Jarvis-*.apk
+            android/build/SHA256.txt
+          if-no-files-found: error
