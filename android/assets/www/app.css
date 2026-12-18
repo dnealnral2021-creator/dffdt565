@@ -98,6 +98,27 @@ main { min-height: 0; overflow: hidden; display: grid; }
 .version { text-align: center; color: var(--muted); font-size: 12px; }
 
 /* תפריט תחתון */
-.tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: rgba(5, 7, 13, 0.92); padding-bottom: env(safe-area-inset-bottom); }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); background: rgba(5, 7, 13, 0.92); padding-bottom: env(safe-area-inset-bottom); }
 .tabs button { display: grid; justify-items: center; gap: 2px; padding: 8px 0 10px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; }
 .tabs button[aria-current] { color: var(--accent); }
+
+/* סטודיו תלת־ממד */
+.stage { position: relative; height: min(62vh, 520px); border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: #0b0f17; margin-bottom: 10px; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.stage-empty { position: absolute; inset: 0; display: grid; place-content: center; gap: 10px; padding: 20px; text-align: center; color: var(--muted); }
+.stage-empty h2 { margin: 0; color: var(--ink); }
+.stage-empty p { margin: 0; font-size: 14px; }
+.stage-title { position: absolute; top: 10px; inset-inline-start: 12px; margin: 0; padding: 4px 10px; border-radius: 999px; background: rgba(5, 7, 13, 0.7); font-size: 13px; }
+.stage-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.stage-tools .btn { flex: 1 1 auto; height: 40px; padding: 0 12px; }
+.stage-tools #stage-spin[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.stage-msg { margin: 0 0 12px; }
+.stage-msg button { margin-inline-start: 8px; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; }
+.designs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.designs li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.designs li strong { flex: 1; font-weight: 600; }
+.designs li small { color: var(--muted); font-size: 12px; }
+.designs li button { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; }
+.designs li button.del { color: var(--muted); }
+.m.design { align-self: flex-end; display: flex; align-items: center; gap: 10px; background: linear-gradient(120deg, rgba(94, 234, 212, 0.12), rgba(129, 140, 248, 0.12)); border: 1px solid rgba(94, 234, 212, 0.4); }
+.m.design button { border: 0; border-radius: 10px; padding: 6px 12px; background: var(--grad); color: #04121a; font: inherit; font-weight: 700; font-size: 13px; }

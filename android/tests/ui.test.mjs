@@ -17,7 +17,7 @@ let mock, browser;
 before(async () => {
   mock = await startMockProviders();
   const exe = process.env.PW_CHROMIUM || (fs.existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
-  browser = await chromium.launch(exe ? { executablePath: exe } : {});
+  browser = await chromium.launch({ ...(exe ? { executablePath: exe } : {}), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 });
 after(async () => { await browser?.close(); await mock?.close(); });
 
@@ -33,7 +33,7 @@ async function openApp({ vault = new Map(), storage } = {}) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const native = { spoken: [], opened: [], remote: [], listens: 0, controllers: new Map(), vault };
+  const native = { spoken: [], opened: [], remote: [], saved: [], shared: [], listens: 0, controllers: new Map(), vault };
   const emit = (ev) => page.evaluate((e) => window.Jarvis._native(JSON.stringify(e)), ev).catch(() => {});
   const keyState = () => Object.fromEntries(['gemini', 'anthropic', 'openrouter', 'huggingface'].map((p) => [p, { has: vault.has(p), hint: vault.has(p) ? `…${vault.get(p).slice(-4)}` : '' }]));
   await page.exposeBinding('__native', async (_src, op, a) => {
@@ -43,6 +43,8 @@ async function openApp({ vault = new Map(), storage } = {}) {
     if (op === 'speak') { native.spoken.push(a.text); return null; }
     if (op === 'open') { native.opened.push(a.url); return null; }
     if (op === 'remote') { native.remote.push(a.url); return null; }
+    if (op === 'save') { native.saved.push(a); return null; }
+    if (op === 'share') { native.shared.push(a); return null; }
     if (op === 'listen') {
       native.listens++;
       setTimeout(() => emit({ type: 'stt', state: 'listening' }), 50);
@@ -101,7 +103,9 @@ async function openApp({ vault = new Map(), storage } = {}) {
       stopSpeaking: () => {},
       openExternal: (url) => { window.__native('open', { url }); },
       openRemote: (url) => { if (!/^https:\/\/[\w.\-]+(:\d{2,5})?(\/.*)?$/.test(url)) return false; window.__native('remote', { url }); return true; },
-      version: () => '1.0.0',
+      saveFile: (name, mime, b64) => { if (!/^[\p{L}\p{N} _.-]{1,80}\.(glb|stl|obj|png)$/u.test(name)) return JSON.stringify({ ok: false, error: 'שם קובץ לא תקין' }); window.__native('save', { name, mime, b64 }); return JSON.stringify({ ok: true, path: `Download/Jarvis/${name}`, uri: `content://media/external/downloads/${name.length}` }); },
+      shareFile: (uri, mime) => { window.__native('share', { uri, mime }); },
+      version: () => '1.1.0',
     };
   }, { keys: keyState(), storage });
   await page.goto('https://app.jarvis.local/index.html');
@@ -251,4 +255,66 @@ test('ג׳רוויס לאנדרואיד: מפתח, מודלים, שיחה בהז
   assert.equal(await again.page.locator('#memory-list li').count(), 2);
   assert.deepEqual(again.errors, []);
   await again.ctx.close();
+});
+
+test('מעצב תלת־ממד: "תעצב לי טבעת" → מציג עם המודל, שמירה כ־GLB ו־STL תקינים, רשימת עיצובים, ושגיאה חוזרת למודל', async () => {
+  const vault = new Map([['gemini', KEYS.gemini]]);
+  const { ctx, page, native, errors } = await openApp({ vault, storage: { 'jarvis.settings': JSON.stringify({ provider: 'gemini', models: { gemini: 'gemini-3.1-flash' } }) } });
+  await page.waitForSelector('.welcome');
+  await page.click('.tabs button[data-view="studio"]');
+  assert.equal(await page.isVisible('#stage-empty'), true);
+  await page.click('.tabs button[data-view="chat"]');
+
+  assert.equal(await send(page, 'תעצב לי טבעת זהב עם יהלום'), 'עיצבתי לך טבעת זהב עם יהלום.');
+  // הסטודיו נפתח עם המודל
+  await page.waitForSelector('#view-studio:not([hidden])');
+  assert.equal(await page.textContent('#stage-title'), 'טבעת יהלום · 3 חלקים');
+  assert.match(mock.log.designResults.at(-1), /^המודל "טבעת יהלום" נבנה ומוצג למשתמש במציג \(3 חלקים, \d+ משולשים, גודל 20\.4×23\.4×4\.8 מ"מ\)/);
+  // הקנבס באמת מצויר (לא שחור)
+  await page.waitForTimeout(600);
+  const png = await page.locator('#stage-canvas').screenshot();
+  const lit = await page.evaluate(async (b) => {
+    const img = new Image(); img.src = `data:image/png;base64,${b}`; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let gold = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 90 && d[i] > d[i + 2] + 25) gold++;
+    return gold / (c.width * c.height);
+  }, png.toString('base64'));
+  assert.ok(lit > 0.01, `golden pixels ${lit}`);
+  if (process.env.JARVIS_SHOTS) await page.screenshot({ path: path.join(process.env.JARVIS_SHOTS, 'android-studio.png') });
+
+  // שמירה: GLB תקין (כותרת glTF 2, האורך בכותרת = אורך הקובץ), STL בינארי (84 + 50 לכל משולש)
+  await page.click('[data-export="glb"]');
+  await page.waitForFunction(() => /נשמר: Download\/Jarvis\/טבעת יהלום\.glb/.test(document.getElementById('stage-msg').textContent));
+  const glb = Buffer.from(native.saved.at(-1).b64, 'base64');
+  assert.equal(native.saved.at(-1).mime, 'model/gltf-binary');
+  assert.equal(glb.toString('ascii', 0, 4), 'glTF');
+  assert.equal(glb.readUInt32LE(4), 2);
+  assert.equal(glb.readUInt32LE(8), glb.length);
+  const gltf = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+  assert.deepEqual(gltf.nodes.map((n) => n.name).sort(), ['חישוק', 'טבעת יהלום', 'יהלום', 'משבצת'].sort());
+  await page.click('[data-export="stl"]');
+  await page.waitForFunction(() => /טבעת יהלום\.stl/.test(document.getElementById('stage-msg').textContent));
+  const stl = Buffer.from(native.saved.at(-1).b64, 'base64');
+  assert.equal(stl.length, 84 + 50 * stl.readUInt32LE(80));
+  assert.ok(stl.readUInt32LE(80) > 1000);
+  await page.click('#stage-msg button');
+  assert.deepEqual(native.shared.at(-1), { uri: native.shared.at(-1).uri, mime: 'model/stl' });
+  await page.click('#stage-spin');
+  assert.equal(await page.getAttribute('#stage-spin', 'aria-pressed'), 'true');
+  assert.deepEqual(await page.locator('#designs li strong').allTextContents(), ['טבעת יהלום']);
+
+  // בשיחה יש כרטיס שפותח את העיצוב שוב
+  await page.click('.tabs button[data-view="chat"]');
+  await page.click('.m.design button');
+  await page.waitForSelector('#view-studio:not([hidden])');
+
+  // עיצוב שבור: ההסבר חוזר למודל, ולא נשמר
+  await page.click('.tabs button[data-view="chat"]');
+  assert.equal(await send(page, 'תעצב משהו שבור'), 'לא הצלחתי לבנות.');
+  assert.match(mock.log.designResults.at(-1), /^העיצוב לא נבנה: אף חלק לא נבנה\. חלק 1: צורה לא מוכרת \(dragon\)\./);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('jarvis.designs')).length), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
 });

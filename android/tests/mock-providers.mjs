@@ -50,6 +50,16 @@ export function startMockProviders() {
     if (provider === 'gemini') {
       const last = body.contents.at(-1);
       const q = [...body.contents].reverse().find((c) => c.role === 'user' && c.parts.some((p) => p.text))?.parts.find((p) => p.text).text ?? '';
+      const fr = last.parts.find((p) => p.functionResponse)?.functionResponse;
+      if (fr?.name === 'design_3d') { log.designResults = [...(log.designResults ?? []), fr.response.result]; return sse([`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: /לא נבנה/.test(fr.response.result) ? 'לא הצלחתי לבנות.' : 'עיצבתי לך טבעת זהב עם יהלום.' }] }, finishReason: 'STOP' }] })}\n\n`]); }
+      if (/תעצב/.test(q)) {
+        const parts = /שבור/.test(q) ? [{ shape: 'dragon' }] : [
+          { name: 'חישוק', shape: 'torus', radius: 9, tube: 1.2, color: '#d4af37', metalness: 0.95, roughness: 0.2 },
+          { name: 'משבצת', shape: 'cylinder', radius_top: 2.2, radius_bottom: 1.4, height: 2, position: [0, 10.2, 0], color: '#d4af37', metalness: 0.95 },
+          { name: 'יהלום', shape: 'cone', radius: 2.4, height: 3, position: [0, 1.5, 0], rotation: [180, 0, 0], color: '#e8f4ff', opacity: 0.7, parent: 'משבצת' },
+        ];
+        return sse([`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'design_3d', args: { title: 'טבעת יהלום', parts } } }] } }] })}\n\n`]);
+      }
       if (last.parts.some((p) => p.functionResponse)) return sse([`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'שמרתי. ' }, { text: 'אני זוכר.' }] }, finishReason: 'STOP' }] })}\n\n`]);
       if (/תזכור/.test(q)) return sse([`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'remember', args: { fact: q.replace(/^.*?תזכור\s*(ש)?/, '') } }, thoughtSignature: 'gsig' }] } }] })}\n\n`]);
       if (/תפתח/.test(q)) return sse([`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'open_link', args: { url: 'https://www.youtube.com' } } }] } }] })}\n\n`]);

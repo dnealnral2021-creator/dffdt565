@@ -1,6 +1,11 @@
 package os.nuriel.jarvis;
 
 import android.Manifest;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -284,8 +289,45 @@ final class NativeBridge {
         return true;
     }
 
+    // ------------------------------------------------------------------ קבצים (מודלים בתלת־ממד, תמונות)
+    /**
+     * שומר קובץ בתיקייה הורדות/Jarvis (MediaStore, בלי הרשאות נוספות). שם בטוח בלבד, עד 50MB.
+     * מחזיר {"ok":true,"path":"Download/Jarvis/x.glb","uri":"content://…"} או {"ok":false,"error":"…"}.
+     */
     @JavascriptInterface
-    public String version() { return "1.0.0"; }
+    public String saveFile(String name, String mime, String base64) {
+        try {
+            if (name == null || !name.matches("^[\\p{L}\\p{N} _.\\-]{1,80}\\.(glb|stl|obj|png)$")) return obj("ok", false, "error", "שם קובץ לא תקין").toString();
+            if (mime == null || !mime.matches("^(model/gltf-binary|model/stl|model/obj|image/png|application/octet-stream|text/plain)$")) return obj("ok", false, "error", "סוג קובץ לא תקין").toString();
+            byte[] data = Base64.decode(base64, Base64.DEFAULT);
+            if (data.length == 0 || data.length > 50_000_000) return obj("ok", false, "error", "הקובץ ריק או גדול מדי").toString();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            v.put(MediaStore.Downloads.MIME_TYPE, mime);
+            v.put(MediaStore.Downloads.RELATIVE_PATH, "Download/Jarvis");
+            ContentResolver cr = activity.getContentResolver();
+            Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) return obj("ok", false, "error", "לא הצלחתי ליצור את הקובץ").toString();
+            try (OutputStream os = cr.openOutputStream(uri)) { os.write(data); }
+            return obj("ok", true, "path", "Download/Jarvis/" + name, "uri", uri.toString()).toString();
+        } catch (Exception e) {
+            return obj("ok", false, "error", "השמירה נכשלה: " + e.getClass().getSimpleName()).toString();
+        }
+    }
+
+    /** משתף קובץ ששמרנו (רק content:// של האפליקציה, מ־saveFile) לאפליקציה אחרת: וואטסאפ, Blender, מדפסת תלת־ממד… */
+    @JavascriptInterface
+    public void shareFile(String uri, String mime) {
+        if (uri == null || !uri.startsWith("content://media/")) return;
+        main.post(() -> {
+            Intent send = new Intent(Intent.ACTION_SEND).setType(mime == null ? "application/octet-stream" : mime)
+                    .putExtra(Intent.EXTRA_STREAM, Uri.parse(uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try { activity.startActivity(Intent.createChooser(send, "שיתוף")); } catch (Exception ignored) { }
+        });
+    }
+
+    @JavascriptInterface
+    public String version() { return "1.1.0"; }
 
     void destroy() {
         for (HttpURLConnection c : open.values()) c.disconnect();

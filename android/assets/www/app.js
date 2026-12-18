@@ -2,6 +2,7 @@
 // אין כאן מפתחות: כל בקשה לספק עוברת דרך JarvisNative.request, שמוסיף את המפתח בצד של אנדרואיד.
 import { PROVIDERS, buildChat, createParser, httpError, modelsRequest, parseModels } from './providers.js';
 import { renderMarkdown } from './md.js';
+import { DESIGN_TOOL, DESIGN_GUIDE } from './designer.js';
 
 const N = window.JarvisNative;
 const $ = (id) => document.getElementById(id);
@@ -55,10 +56,11 @@ const TOOLS = [
   { name: 'remember', description: 'לשמור עובדה קצרה וחשובה על המשתמש לשיחות הבאות', parameters: { type: 'object', properties: { fact: { type: 'string', description: 'משפט קצר בעברית' } }, required: ['fact'] } },
   { name: 'forget', description: 'למחוק פריט מהזיכרון לפי המזהה שלו', parameters: { type: 'object', properties: { id: { type: 'string', description: 'המזהה שבסוגריים המרובעים' } }, required: ['id'] } },
   { name: 'open_link', description: 'לפתוח אתר או קישור בדפדפן של הטלפון (רק https)', parameters: { type: 'object', properties: { url: { type: 'string', description: 'כתובת מלאה שמתחילה ב־https://' } }, required: ['url'] } },
+  DESIGN_TOOL,
 ];
-const TOOL_LABEL = { remember: 'שומר בזיכרון', forget: 'מוחק מהזיכרון', open_link: 'פותח קישור' };
+const TOOL_LABEL = { remember: 'שומר בזיכרון', forget: 'מוחק מהזיכרון', open_link: 'פותח קישור', design_3d: 'מעצב בתלת־ממד' };
 
-function runTool(name, args) {
+async function runTool(name, args) {
   if (args == null || typeof args !== 'object') return 'הפרמטרים לא תקינים (JSON שבור). תנסה שוב.';
   if (name === 'remember') {
     const fact = String(args.fact ?? '').trim().slice(0, 300);
@@ -78,6 +80,7 @@ function runTool(name, args) {
     N.openExternal(url);
     return `נפתח: ${url}`;
   }
+  if (name === 'design_3d') return design(args);
   return `אין כלי בשם ${name}.`;
 }
 
@@ -90,6 +93,8 @@ function systemPrompt() {
 - כש${who} משתף משהו שכדאי לזכור לאורך זמן (שם, העדפה, משפחה, עבודה, מטרה), שומר עם remember. מוחק עם forget כשמבקשים.
 - open_link פותח אתר בדפדפן של הטלפון כשמבקשים ("תפתח לי…").
 - התשובות עשויות להיות מוקראות בקול, אז בלי טבלאות ארוכות כשאין צורך.
+
+${DESIGN_GUIDE}
 
 מה שאתה זוכר על ${who}:
 ${memory.length ? memory.map((m) => `- [${m.id}] ${m.text}`).join('\n') : '(עוד כלום)'}
@@ -191,7 +196,7 @@ async function ask(text) {
       history.push({ role: 'assistant', content: out.text, toolCalls: calls, raw: out.raw });
       for (const c of calls) {
         bubble('tool', `· ${TOOL_LABEL[c.name] ?? c.name}`);
-        history.push({ role: 'tool', toolCallId: c.id, name: c.name, content: c.bad ? 'הפרמטרים לא תקינים (JSON שבור). תנסה שוב.' : runTool(c.name, c.args) });
+        history.push({ role: 'tool', toolCallId: c.id, name: c.name, content: c.bad ? 'הפרמטרים לא תקינים (JSON שבור). תנסה שוב.' : await runTool(c.name, c.args) });
       }
       if (round === MAX_ROUNDS - 1) { final = 'עצרתי אחרי יותר מדי צעדים.'; bubble('note', final); }
     }
@@ -239,6 +244,86 @@ $('composer').addEventListener('submit', (e) => { e.preventDefault(); const t = 
 $('stop').addEventListener('click', () => { controller?.abort(); N.stopSpeaking(); });
 $('new-chat').addEventListener('click', () => { if (busy) return; history = []; saveHistory(); N.stopSpeaking(); welcome(); show('chat'); });
 log.addEventListener('click', (e) => { const a = e.target.closest('a[data-href]'); if (a) { e.preventDefault(); N.openExternal(a.dataset.href); } });
+
+// ------------------------------------------------------------------ סטודיו תלת־ממד
+let designs = store.get('designs', []);
+let viewer = null, currentDesign = null;
+const saveDesigns = () => store.set('designs', designs.slice(-30));
+async function getViewer() {
+  if (viewer) return viewer;
+  const { createViewer } = await import('./viewer.js'); // three.js נטען רק כשצריך
+  viewer = createViewer($('stage-canvas'));
+  return viewer;
+}
+/** מציג עיצוב בסטודיו. מחזיר { stats, warnings } או זורק. */
+async function openDesign(d) {
+  const v = await getViewer();
+  if (v.error) throw new Error(v.error);
+  show('studio');
+  const r = v.show(d.spec);
+  currentDesign = d;
+  $('stage-empty').hidden = true;
+  $('stage-tools').hidden = false;
+  $('stage-title').hidden = false;
+  $('stage-title').textContent = `${d.title} · ${r.stats.parts} חלקים`;
+  $('stage-msg').hidden = true;
+  return r;
+}
+async function design(args) {
+  const title = String(args.title ?? 'עיצוב').trim().slice(0, 80) || 'עיצוב';
+  const spec = { title, background: args.background, parts: args.parts };
+  if (JSON.stringify(spec).length > 400_000) return 'העיצוב גדול מדי. תצמצם את מספר החלקים או את הנקודות.';
+  const d = { id: Math.random().toString(16).slice(2, 8), title, spec, at: new Date().toISOString() };
+  let r;
+  try { r = await openDesign(d); } catch (err) { return `העיצוב לא נבנה: ${err.message} תתקן ותשלח שוב.`; }
+  designs = [...designs.filter((x) => x.title !== title), d].slice(-30);
+  saveDesigns();
+  renderDesigns();
+  const card = bubble('design');
+  const t = document.createElement('span'); t.textContent = `🧊 ${title}`;
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = 'לפתוח';
+  b.onclick = () => openDesign(d).catch((err) => bubble('error', err.message));
+  card.replaceChildren(t, b);
+  const [w, h, dep] = r.stats.size;
+  return `המודל "${title}" נבנה ומוצג למשתמש במציג (${r.stats.parts} חלקים, ${r.stats.triangles} משולשים, גודל ${w}×${h}×${dep} מ"מ). אפשר לשמור GLB/STL מהמציג.${r.warnings.length ? ` אזהרות: ${r.warnings.slice(0, 6).join(' | ')}` : ''}`;
+}
+function renderDesigns() {
+  $('designs-empty').hidden = designs.length > 0;
+  $('designs').replaceChildren(...[...designs].reverse().map((d) => {
+    const li = document.createElement('li');
+    const t = document.createElement('strong'); t.dir = 'auto'; t.textContent = d.title;
+    const s = document.createElement('small'); s.textContent = `${d.spec.parts?.length ?? 0} חלקים`;
+    const open = document.createElement('button'); open.type = 'button'; open.textContent = 'לפתוח';
+    open.onclick = () => openDesign(d).catch((err) => msg('stage-msg', err.message, 'warn'));
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = 'מחיקה';
+    del.onclick = () => { designs = designs.filter((x) => x.id !== d.id); saveDesigns(); renderDesigns(); };
+    li.append(t, s, open, del);
+    return li;
+  }));
+}
+const EXPORT = { glb: ['model/gltf-binary', 'glb'], stl: ['model/stl', 'stl'], obj: ['model/obj', 'obj'], png: ['image/png', 'png'] };
+for (const b of document.querySelectorAll('[data-export]')) b.addEventListener('click', async () => {
+  if (!currentDesign) return;
+  const [mime, ext] = EXPORT[b.dataset.export];
+  msg('stage-msg', 'שומר…', 'ok');
+  try {
+    const data = await (await getViewer()).exportFile(b.dataset.export);
+    const safe = currentDesign.title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) || 'jarvis-3d';
+    const r = JSON.parse(N.saveFile(`${safe}.${ext}`, mime, data));
+    if (!r.ok) { msg('stage-msg', r.error, 'warn'); return; }
+    msg('stage-msg', `נשמר: ${r.path}`, 'ok');
+    const share = document.createElement('button'); share.type = 'button'; share.textContent = 'שיתוף';
+    share.onclick = () => N.shareFile(r.uri, mime);
+    $('stage-msg').append(share);
+  } catch (err) { msg('stage-msg', `השמירה נכשלה: ${err.message}`, 'warn'); }
+});
+$('stage-spin').addEventListener('click', async (e) => {
+  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+  (await getViewer()).setAutoRotate(on);
+});
+$('stage-try').addEventListener('click', () => { show('chat'); ask('תעצב לי טבעת זהב עם יהלום'); });
+window.addEventListener('resize', () => viewer?.resize?.());
 
 // ------------------------------------------------------------------ זיכרון
 function renderMemory() {
@@ -349,6 +434,7 @@ function show(view) {
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `view-${view}`;
   if (view === 'settings') { renderSettings(); if (hasKey(settings.provider)) loadModels(); }
   if (view === 'memory') renderMemory();
+  if (view === 'studio') { renderDesigns(); viewer?.start?.(); requestAnimationFrame(() => viewer?.resize?.()); } else viewer?.stop?.();
   if (view === 'chat' && !history.length) welcome();
 }
 for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => show(b.dataset.view));
